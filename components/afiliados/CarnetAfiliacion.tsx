@@ -336,57 +336,187 @@ export default function CarnetAfiliacion({ afiliado, open, onClose }: Props) {
     );
   };
 
-    const capturarCarnetPng = async () => {
-    const nodo = carnetRef.current;
-    if (!nodo) throw new Error("No se encontró el carnet");
+    const cargarElementoImg = (src: string) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new window.Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("No se pudo cargar imagen"));
+      img.src = src;
+    });
 
-    await esperarImagenes(nodo);
+  const capturarCarnetPng = async () => {
+    const W = 856;
+    const H = 540;
+    const SCALE = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = W * SCALE;
+    canvas.height = H * SCALE;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("No se pudo inicializar canvas");
 
-    const rect = nodo.getBoundingClientRect();
-    const ancho = Math.max(Math.round(rect.width), 320);
-    const alto = Math.round(ancho * (CARNET_HEIGHT_MM / CARNET_WIDTH_MM));
+    ctx.scale(SCALE, SCALE);
 
-    const host = document.createElement("div");
-    host.setAttribute("aria-hidden", "true");
-    host.style.cssText = [
-      "position:fixed",
-      "left:-10000px",
-      "top:0",
-      "z-index:-1",
-      "pointer-events:none",
-      "background:#ffffff",
-    ].join(";");
+    // 1. Fondo blanco
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
 
-    const clone = nodo.cloneNode(true) as HTMLElement;
-    clone.style.width = `${ancho}px`;
-    clone.style.height = `${alto}px`;
-    clone.style.maxWidth = "none";
-    clone.style.transform = "none";
-    clone.style.margin = "0";
-    host.appendChild(clone);
-    document.body.appendChild(host);
+    // 2. Onda inferior URNG-MAIZ (mismos paths exactos que OndaCarnet)
+    const grad = ctx.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, "#008f39");
+    grad.addColorStop(1, "#006b2b");
+    ctx.fillStyle = grad;
+    ctx.fill(
+      new Path2D(
+        "M0 455 C160 435 260 480 400 458 C520 440 620 425 856 412 L856 540 L0 540 Z",
+      ),
+    );
+
+    ctx.strokeStyle = "#dc2626";
+    ctx.lineWidth = 7;
+    ctx.stroke(
+      new Path2D("M0 449 C160 429 260 474 400 452 C520 434 620 419 856 406"),
+    );
+
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.95)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke(
+      new Path2D("M0 443 C160 423 260 468 400 446 C520 428 620 413 856 400"),
+    );
+
+    // 3. Borde exterior verde oscuro
+    ctx.strokeStyle = "#006b2b";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
+
+    // 4. Textos del afiliado (lado izquierdo)
+    const fontFamily = "Arial, Helvetica, sans-serif";
+    const padX = 22;
+    let y = 38;
+
+    ctx.fillStyle = "#111827";
+    ctx.font = `900 ${palabrasNombre > 4 ? 26 : 32}px ${fontFamily}`;
+    ctx.fillText(nombreCompleto.toUpperCase(), padX, y, W * 0.68);
+
+    // Acento rojo bajo el nombre
+    ctx.fillStyle = "#dc2626";
+    ctx.beginPath();
+    ctx.roundRect(padX, y + 10, 96, 5, 2.5);
+    ctx.fill();
+
+    y += 48;
+    const drawLabelVal = (
+      label: string,
+      val: string,
+      x: number,
+      yPos: number,
+      mono = false,
+      maxW?: number,
+    ) => {
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = `700 18px ${fontFamily}`;
+      ctx.fillText(label.toUpperCase(), x, yPos);
+      ctx.fillStyle = "#111827";
+      ctx.font = `700 28px ${mono ? "monospace" : fontFamily}`;
+      ctx.fillText(val, x, yPos + 32, maxW);
+    };
+
+    if (mismoDpiPadron) {
+      drawLabelVal("DPI y Padrón", dpiMostrar, padX, y, true, W * 0.65);
+    } else {
+      drawLabelVal("DPI", dpiMostrar, padX, y, true, 260);
+      drawLabelVal("Padrón", padron, padX + 275, y, true, 260);
+    }
+
+    y += 84;
+    drawLabelVal("Género", genero, padX, y);
+    drawLabelVal("Nacimiento", fechaNac, padX + 175, y);
+    drawLabelVal("Edad", edad, padX + 375, y);
+
+    y += 84;
+    drawLabelVal("Lugar", lugar, padX, y, false, W * 0.65);
+
+    // 5. Título inferior "CARNET DE AFILIACIÓN"
+    ctx.save();
+    ctx.fillStyle = "#fef08a";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    ctx.font = `italic 900 28px ${fontFamily}`;
+    ctx.fillText("CARNET DE AFILIACIÓN", padX, H - 26);
+    ctx.restore();
+
+    // 6. Logo alineado a la derecha con la foto (misma columna 24%)
+    const colW = W * 0.24; // ~205px
+    const colX = W - 24 - colW;
 
     try {
-      await esperarImagenes(clone);
-      await new Promise((r) => requestAnimationFrame(() => r(null)));
-
-      const { toPng } = await import("html-to-image");
-      return await toPng(clone, {
-        cacheBust: true,
-        pixelRatio: 3,
-        backgroundColor: "#ffffff",
-        width: ancho,
-        height: alto,
-        style: {
-          width: `${ancho}px`,
-          height: `${alto}px`,
-          transform: "none",
-          margin: "0",
-        },
-      });
-    } finally {
-      host.remove();
+      const logoImg = await cargarElementoImg(logoSrc);
+      const maxLogoH = 185;
+      const ratio =
+        (logoImg.naturalWidth || 1) / (logoImg.naturalHeight || 1);
+      let drawH = maxLogoH;
+      let drawW = drawH * ratio;
+      if (drawW > colW) {
+        drawW = colW;
+        drawH = drawW / ratio;
+      }
+      const lx = colX + (colW - drawW) / 2;
+      const ly = 16;
+      ctx.drawImage(logoImg, lx, ly, drawW, drawH);
+    } catch {
+      // Si falla el logo, no abortar el carnet
     }
+
+    // 7. Foto del afiliado alineada en la misma columna derecha
+    if (fotoSrc) {
+      try {
+        const fotoImg = await cargarElementoImg(fotoSrc);
+        const fotoW = colW;
+        const fotoH = fotoW / FOTO_ASPECTO;
+        const fx = colX;
+        const fy = H - 16 - fotoH;
+        const radius = 16;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(fx, fy, fotoW, fotoH, radius);
+        ctx.clip();
+        ctx.drawImage(fotoImg, fx, fy, fotoW, fotoH);
+
+        // Fade suave en los bordes de la foto
+        const edge = 18;
+        const topG = ctx.createLinearGradient(0, fy, 0, fy + edge);
+        topG.addColorStop(0, "rgba(255,255,255,0.85)");
+        topG.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = topG;
+        ctx.fillRect(fx, fy, fotoW, edge);
+
+        const botG = ctx.createLinearGradient(0, fy + fotoH - edge, 0, fy + fotoH);
+        botG.addColorStop(0, "rgba(255,255,255,0)");
+        botG.addColorStop(1, "rgba(255,255,255,0.85)");
+        ctx.fillStyle = botG;
+        ctx.fillRect(fx, fy + fotoH - edge, fotoW, edge);
+
+        const leftG = ctx.createLinearGradient(fx, 0, fx + edge, 0);
+        leftG.addColorStop(0, "rgba(255,255,255,0.85)");
+        leftG.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = leftG;
+        ctx.fillRect(fx, fy, edge, fotoH);
+
+        const rightG = ctx.createLinearGradient(fx + fotoW - edge, 0, fx + fotoW, 0);
+        rightG.addColorStop(0, "rgba(255,255,255,0)");
+        rightG.addColorStop(1, "rgba(255,255,255,0.85)");
+        ctx.fillStyle = rightG;
+        ctx.fillRect(fx + fotoW - edge, fy, edge, fotoH);
+
+        ctx.restore();
+      } catch {
+        // Si falla la foto, continuar
+      }
+    }
+
+    return canvas.toDataURL("image/png");
   };
 
   const dataUrlABlob = (dataUrl: string) => {
