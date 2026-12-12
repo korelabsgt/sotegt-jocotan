@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { X, Plus, Loader2, Check, Save, AlertCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
-import { toast } from "react-toastify";
+import { showToast } from "@/lib/toast";
 
 import {
   guardarAfiliadoAction,
@@ -24,16 +24,20 @@ import useUserData from "@/hooks/sesion/useUserData";
 import {
   obtenerPoliticasAction,
   obtenerSubPoliticasAction,
+  crearPoliticaAction,
   crearSubPoliticaAction,
   obtenerLugaresAction,
   obtenerSectoresAction,
   obtenerBeneficiosAction,
   crearBeneficioAction,
+  obtenerCondicionesAction,
+  crearCondicionAction,
   type Politica,
   type SubPolitica,
   type Lugar,
   type Sector,
   type Beneficio,
+  type Condicion,
 } from "./catalogos";
 import { useQuery } from "@tanstack/react-query";
 import { obtenerConfiguracionAction } from "@/components/dashboard/actions/configuracion";
@@ -264,8 +268,8 @@ export default function AfiliadosForm({
   datosLider = null,
   familiarDeId = null,
 }: Props) {
-  const { rol_id } = useUserData();
-  const esAdmin = rol_id === 1 || rol_id === 2;
+  const { rol } = useUserData();
+  const esAdmin = rol === "SUPER" || rol === "ADMIN" || rol === "ADMINISTRADOR";
 
   const { data: configSis } = useQuery({
     queryKey: ["config_sistema"],
@@ -280,6 +284,9 @@ export default function AfiliadosForm({
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [mostrandoNuevaReligion, setMostrandoNuevaReligion] = useState(false);
   const [mostrandoNuevoSub, setMostrandoNuevoSub] = useState(false);
+  const [mostrandoNuevaPolitica, setMostrandoNuevaPolitica] = useState(false);
+  const [nuevaPoliticaNombre, setNuevaPoliticaNombre] = useState("");
+  const [creandoPolitica, setCreandoPolitica] = useState(false);
 
   const [politicas, setPoliticas] = useState<Politica[]>([]);
   const [subPoliticas, setSubPoliticas] = useState<SubPolitica[]>([]);
@@ -301,6 +308,10 @@ export default function AfiliadosForm({
   const [mostrandoNuevoBeneficio, setMostrandoNuevoBeneficio] = useState(false);
   const [nuevoBeneficioNombre, setNuevoBeneficioNombre] = useState("");
   const [creandoBeneficio, setCreandoBeneficio] = useState(false);
+  const [condiciones, setCondiciones] = useState<Condicion[]>([]);
+  const [mostrandoNuevaCondicion, setMostrandoNuevaCondicion] = useState(false);
+  const [nuevaCondicionNombre, setNuevaCondicionNombre] = useState("");
+  const [creandoCondicion, setCreandoCondicion] = useState(false);
 
   const form = useAfiliadosForm();
   const {
@@ -379,11 +390,11 @@ export default function AfiliadosForm({
       setValue("empadronado", true);
       setValue("no_padron", dpiLimpio);
       setPadronStatus("found");
-      toast.success("¡Afiliado encontrado en TSE!");
+      showToast.success("¡Afiliado encontrado en TSE!");
     } else {
       setPadronStatus("not_found");
       setValue("empadronado", false);
-      toast.warning("No encontrado en TSE, pero puedes continuar.");
+      showToast.warning("No encontrado en TSE, pero puedes continuar.");
     }
     setBuscandoDpi(false);
     setStep(2);
@@ -417,11 +428,13 @@ export default function AfiliadosForm({
         obtenerLugaresAction(),
         obtenerSectoresAction(),
         obtenerBeneficiosAction(),
-      ]).then(async ([p, l, s, b]) => {
+        obtenerCondicionesAction(),
+      ]).then(async ([p, l, s, b, c]) => {
         setPoliticas(p);
         setLugares(l);
         setSectores(s);
         setBeneficios(b);
+        setCondiciones(c);
         if (afiliadoAEditar) {
           const pid = (afiliadoAEditar as any).politica_id || null;
           const spid = (afiliadoAEditar as any).sub_politica_id || null;
@@ -467,8 +480,8 @@ export default function AfiliadosForm({
   const handlePoliticaChange = async (id: number) => {
     setPoliticaSeleccionada(id || null);
     setSubPoliticaSeleccionada(null);
-    setValue("politica_id" as any, id || null);
-    setValue("sub_politica_id" as any, null);
+    setValue("politica_id", id || 0);
+    setValue("sub_politica_id", null);
     setSubPoliticas([]);
     if (id) {
       setLoadingSubs(true);
@@ -476,6 +489,29 @@ export default function AfiliadosForm({
       setSubPoliticas(subs);
       setLoadingSubs(false);
     }
+  };
+
+  const handleCrearPolitica = async () => {
+    if (!nuevaPoliticaNombre.trim()) return;
+    setCreandoPolitica(true);
+    const nueva = await crearPoliticaAction(nuevaPoliticaNombre.trim());
+    if (nueva) {
+      setPoliticas((prev) =>
+        [...prev, nueva].sort((a, b) => a.nombre.localeCompare(b.nombre)),
+      );
+      setPoliticaSeleccionada(nueva.id);
+      setValue("politica_id", nueva.id);
+      setMostrandoNuevaPolitica(false);
+      setNuevaPoliticaNombre("");
+      showToast.success("Programa creado");
+      setLoadingSubs(true);
+      const subs = await obtenerSubPoliticasAction(nueva.id);
+      setSubPoliticas(subs);
+      setLoadingSubs(false);
+    } else {
+      showToast.error("Error al crear el programa");
+    }
+    setCreandoPolitica(false);
   };
 
   const handleCrearSubPolitica = async (nombre: string) => {
@@ -486,9 +522,27 @@ export default function AfiliadosForm({
         [...prev, nueva].sort((a, b) => a.nombre.localeCompare(b.nombre)),
       );
       setSubPoliticaSeleccionada(nueva.id);
-      setValue("sub_politica_id" as any, nueva.id);
-      toast.success("Subpolítica creada");
+      setValue("sub_politica_id", nueva.id);
+      showToast.success("Sub-programa creado");
     }
+  };
+
+  const handleCrearCondicion = async () => {
+    if (!nuevaCondicionNombre.trim()) return;
+    setCreandoCondicion(true);
+    const nueva = await crearCondicionAction(nuevaCondicionNombre.trim());
+    if (nueva) {
+      setCondiciones((prev) =>
+        [...prev, nueva].sort((a, b) => a.nombre.localeCompare(b.nombre)),
+      );
+      setValue("condicion_especial", nueva.nombre);
+      setMostrandoNuevaCondicion(false);
+      setNuevaCondicionNombre("");
+      showToast.success("Condición creada");
+    } else {
+      showToast.error("Error al crear la condición");
+    }
+    setCreandoCondicion(false);
   };
 
   const handleCrearBeneficio = async () => {
@@ -503,9 +557,9 @@ export default function AfiliadosForm({
       setValue("beneficio_id" as any, nuevo.id);
       setMostrandoNuevoBeneficio(false);
       setNuevoBeneficioNombre("");
-      toast.success("Beneficio creado");
+      showToast.success("Beneficio creado");
     } else {
-      toast.error("Error al crear el beneficio");
+      showToast.error("Error al crear el beneficio");
     }
     setCreandoBeneficio(false);
   };
@@ -514,8 +568,8 @@ export default function AfiliadosForm({
     const datosProcesados = {
       ...formData,
       lugar_id: lugarSeleccionado,
-      politica_id: null,
-      sub_politica_id: null,
+      politica_id: politicaSeleccionada,
+      sub_politica_id: subPoliticaSeleccionada,
       beneficio_id: beneficioSeleccionado,
       religion: mostrandoNuevaReligion
         ? formData.religion_otra
@@ -535,12 +589,12 @@ export default function AfiliadosForm({
           setYaRegistrado((res as any).dpiDuplicado);
         }
       } else {
-        toast.error(`Error: ${res.error}`);
+        showToast.error(`Error: ${res.error}`);
       }
       return;
     }
 
-    toast.success(
+    showToast.success(
       `Afiliado ${isEditMode ? "actualizado" : "creado"} correctamente.`,
     );
     setMostrandoNuevaReligion(false);
@@ -897,100 +951,147 @@ export default function AfiliadosForm({
                     </div>
                   </div>
 
-                  <div className="hidden">
-                    <label className="text-[10px] font-bold text-blue-600 uppercase block">
-                      Programa de Interés
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-indigo-600 uppercase block">
+                      Programa de Interés *
                     </label>
-                    <select
-                      value={politicaSeleccionada ?? ""}
-                      onChange={(e) =>
-                        handlePoliticaChange(Number(e.target.value))
-                      }
-                      className="w-full h-10 px-3 border rounded-md text-sm bg-white"
-                    >
-                      <option value="">Seleccione programa...</option>
-                      {politicas.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.nombre}
-                        </option>
-                      ))}
-                    </select>
+                    {!mostrandoNuevaPolitica ? (
+                      <select
+                        value={politicaSeleccionada ?? ""}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === "nueva" && esAdmin) {
+                            setMostrandoNuevaPolitica(true);
+                            return;
+                          }
+                          handlePoliticaChange(Number(val));
+                        }}
+                        className="w-full h-10 px-3 border rounded-md text-sm bg-white"
+                      >
+                        <option value="">Seleccione programa...</option>
+                        {politicas.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.nombre}
+                          </option>
+                        ))}
+                        {esAdmin && <option value="nueva">+ Crear Nueva</option>}
+                      </select>
+                    ) : (
+                      <div className="flex gap-2">
+                        <Input
+                          value={nuevaPoliticaNombre}
+                          onChange={(e) => setNuevaPoliticaNombre(e.target.value)}
+                          placeholder="Nombre del nuevo programa..."
+                          className="flex-1"
+                          autoFocus
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleCrearPolitica();
+                            }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          size="icon"
+                          disabled={creandoPolitica || !nuevaPoliticaNombre.trim()}
+                          onClick={handleCrearPolitica}
+                          className="shrink-0 bg-indigo-600 hover:bg-indigo-700 h-10 w-10"
+                        >
+                          {creandoPolitica ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Check className="w-4 h-4" />
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="shrink-0 text-red-500 bg-red-50 hover:bg-red-100 h-10 w-10"
+                          onClick={() => {
+                            setMostrandoNuevaPolitica(false);
+                            setNuevaPoliticaNombre("");
+                          }}
+                        >
+                          <X className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    )}
+                    {errors.politica_id && (
+                      <p className="text-[10px] text-red-500">
+                        {errors.politica_id.message}
+                      </p>
+                    )}
                   </div>
 
-                  <div className="hidden">
-                    {politicaSeleccionada && (
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-purple-600 uppercase block">
-                          Sub-programa
-                        </label>
-                        <div className="flex gap-2">
-                          {!mostrandoNuevoSub ? (
-                            <>
-                              <select
-                                value={subPoliticaSeleccionada ?? ""}
-                                onChange={(e) => {
-                                  const val = Number(e.target.value);
-                                  setSubPoliticaSeleccionada(val || null);
-                                  setValue(
-                                    "sub_politica_id" as any,
-                                    val || null,
-                                  );
-                                }}
-                                disabled={loadingSubs}
-                                className="flex-1 h-10 px-3 border rounded-md text-sm bg-white disabled:opacity-50"
-                              >
-                                <option value="">
-                                  Seleccione sub-programa...
+                  {politicaSeleccionada && (
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-purple-600 uppercase block">
+                        Sub-programa (Opcional)
+                      </label>
+                      <div className="flex gap-2">
+                        {!mostrandoNuevoSub ? (
+                          <>
+                            <select
+                              value={subPoliticaSeleccionada ?? ""}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                setSubPoliticaSeleccionada(val || null);
+                                setValue("sub_politica_id", val || null);
+                              }}
+                              disabled={loadingSubs}
+                              className="flex-1 h-10 px-3 border rounded-md text-sm bg-white disabled:opacity-50"
+                            >
+                              <option value="">Seleccione sub-programa...</option>
+                              {subPoliticas.map((sp) => (
+                                <option key={sp.id} value={sp.id}>
+                                  {sp.nombre}
                                 </option>
-                                {subPoliticas.map((sp) => (
-                                  <option key={sp.id} value={sp.id}>
-                                    {sp.nombre}
-                                  </option>
-                                ))}
-                              </select>
-                              {esAdmin && (
-                                <Button
-                                  type="button"
-                                  size="icon"
-                                  variant="outline"
-                                  className="shrink-0 border-blue-200 text-blue-600 h-10 w-10"
-                                  onClick={() => setMostrandoNuevoSub(true)}
-                                >
-                                  <Plus className="w-5 h-5" />
-                                </Button>
-                              )}
-                            </>
-                          ) : (
-                            <div className="flex gap-2 w-full">
-                              <Input
-                                placeholder="Nombre del nuevo sub-programa..."
-                                className="flex-1"
-                                autoFocus
-                                onKeyDown={async (e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    await handleCrearSubPolitica(
-                                      e.currentTarget.value,
-                                    );
-                                    setMostrandoNuevoSub(false);
-                                  }
-                                }}
-                              />
+                              ))}
+                            </select>
+                            {esAdmin && (
                               <Button
                                 type="button"
                                 size="icon"
-                                variant="ghost"
-                                className="shrink-0 text-red-500 h-10 w-10"
-                                onClick={() => setMostrandoNuevoSub(false)}
+                                variant="outline"
+                                className="shrink-0 border-purple-200 text-purple-600 h-10 w-10"
+                                onClick={() => setMostrandoNuevoSub(true)}
                               >
-                                <X className="w-5 h-5" />
+                                <Plus className="w-5 h-5" />
                               </Button>
-                            </div>
-                          )}
-                        </div>
+                            )}
+                          </>
+                        ) : (
+                          <div className="flex gap-2 w-full">
+                            <Input
+                              placeholder="Nombre del nuevo sub-programa..."
+                              className="flex-1"
+                              autoFocus
+                              onKeyDown={async (e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  await handleCrearSubPolitica(
+                                    e.currentTarget.value,
+                                  );
+                                  setMostrandoNuevoSub(false);
+                                }
+                              }}
+                            />
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="shrink-0 text-red-500 h-10 w-10"
+                              onClick={() => setMostrandoNuevoSub(false)}
+                            >
+                              <X className="w-5 h-5" />
+                            </Button>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-emerald-600 uppercase block">
@@ -1073,16 +1174,70 @@ export default function AfiliadosForm({
                     <label className="text-[10px] font-bold text-teal-600 uppercase block">
                       Condición Especial (Opcional)
                     </label>
-                    <select
-                      {...register("condicion_especial")}
-                      className="w-full h-10 px-3 border rounded-md text-sm bg-white"
-                    >
-                      <option value="">Ninguna</option>
-                      <option value="Discapacidad">Discapacidad</option>
-                      <option value="Desnutrición">Desnutrición</option>
-                      <option value="Adulto mayor">Adulto mayor</option>
-                      <option value="Madre soltera">Madre soltera</option>
-                    </select>
+                    {!mostrandoNuevaCondicion ? (
+                      <select
+                        value={watch("condicion_especial") || ""}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === "otros") {
+                            setMostrandoNuevaCondicion(true);
+                            setValue("condicion_especial", null);
+                          } else {
+                            setValue("condicion_especial", val || null);
+                          }
+                        }}
+                        className="w-full h-10 px-3 border rounded-md text-sm bg-white"
+                      >
+                        <option value="">Ninguna</option>
+                        {condiciones.map((c) => (
+                          <option key={c.id} value={c.nombre}>
+                            {c.nombre}
+                          </option>
+                        ))}
+                        <option value="otros">+ Crear Nueva</option>
+                      </select>
+                    ) : (
+                      <div className="flex gap-2">
+                        <Input
+                          value={nuevaCondicionNombre}
+                          onChange={(e) => setNuevaCondicionNombre(e.target.value)}
+                          placeholder="Nombre de la nueva condición..."
+                          className="flex-1"
+                          autoFocus
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleCrearCondicion();
+                            }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          size="icon"
+                          disabled={creandoCondicion || !nuevaCondicionNombre.trim()}
+                          onClick={handleCrearCondicion}
+                          className="shrink-0 bg-teal-600 hover:bg-teal-700 h-10 w-10"
+                        >
+                          {creandoCondicion ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Check className="w-4 h-4" />
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="shrink-0 text-red-500 bg-red-50 hover:bg-red-100 h-10 w-10"
+                          onClick={() => {
+                            setMostrandoNuevaCondicion(false);
+                            setNuevaCondicionNombre("");
+                          }}
+                        >
+                          <X className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    )}
                   </div>
 
                 </div>

@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/utils/supabase/server";
+import { obtenerConteoPadronAction } from "./afiliados";
 
 export async function obtenerPadronAction(
   page: number = 1,
@@ -8,11 +9,17 @@ export async function obtenerPadronAction(
   searchTerm: string = ""
 ) {
   const supabase = await createClient();
+  const trimmed = searchTerm.trim();
 
-  let query = supabase.from("padron_tse").select("*", { count: "exact" });
+  let query = supabase
+    .from("padron_tse")
+    .select(
+      "dpi, nombre_completo, genero",
+      trimmed ? { count: "exact" } : undefined,
+    );
 
-  if (searchTerm) {
-    query = query.or(`nombre_completo.ilike.%${searchTerm}%,dpi.ilike.%${searchTerm}%`);
+  if (trimmed) {
+    query = query.or(`nombre_completo.ilike.%${trimmed}%,dpi.ilike.%${trimmed}%`);
   }
 
   const from = (page - 1) * pageSize;
@@ -20,7 +27,10 @@ export async function obtenerPadronAction(
 
   query = query.range(from, to).order("nombre_completo", { ascending: true });
 
-  const { data, error, count } = await query;
+  const [{ data, error, count }, totalSinFiltro] = await Promise.all([
+    query,
+    trimmed ? Promise.resolve(0) : obtenerConteoPadronAction(),
+  ]);
 
   if (error) {
     console.error("Error fetching padron:", error);
@@ -29,6 +39,6 @@ export async function obtenerPadronAction(
 
   return {
     data: data || [],
-    totalCount: count || 0,
+    totalCount: trimmed ? count || 0 : totalSinFiltro,
   };
 }

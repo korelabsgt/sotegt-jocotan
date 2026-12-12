@@ -6,7 +6,7 @@ import { Check, Loader2, Plus, Search, MapPin, Pencil, Trash2 } from "lucide-rea
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { toast } from "react-toastify";
+import { showToast } from "@/lib/toast";
 import useUserData from "@/hooks/sesion/useUserData";
 import { obtenerConfiguracionAction, actualizarConfiguracionAction } from "./actions/configuracion";
 import {
@@ -22,6 +22,7 @@ import {
   type Sector,
 } from "@/components/afiliados/forms/afiliados/catalogos";
 import IndexDev from "@/components/dev/IndexDev";
+import LogoConfigSection from "./LogoConfigSection";
 import Swal from "sweetalert2";
 
 interface Props {
@@ -52,7 +53,7 @@ export default function ConfiguracionSistema({
   const [objetivoTotal, setObjetivoTotal] = useState(0);
   const [metaPorLider, setMetaPorLider] = useState(0);
   const [padronPrecargado, setPadronPrecargado] = useState(false);
-  const [activeTab, setActiveTab] = useState<"candidato" | "metas" | "lugares" | "dev">("candidato");
+  const [activeTab, setActiveTab] = useState<"candidato" | "metas" | "logo" | "lugares" | "dev">("candidato");
 
   const [initialized, setInitialized] = useState(false);
 
@@ -119,6 +120,19 @@ export default function ConfiguracionSistema({
 
   const handleCrearSector = async () => {
     if (!puedeCrearSector) return;
+
+    const confirm = await Swal.fire({
+      title: "¿Agregar sector?",
+      html: `¿Deseas crear el sector <b>"${sectorQuery.trim()}"</b>?`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonColor: "#d97706",
+      cancelButtonColor: "#6b7280",
+      confirmButtonText: "Sí, agregar",
+      cancelButtonText: "Cancelar",
+    });
+    if (!confirm.isConfirmed) return;
+
     setCreandoSector(true);
     const nuevo = await crearSectorAction(sectorQuery.trim());
     if (nuevo) {
@@ -130,23 +144,36 @@ export default function ConfiguracionSistema({
       setSectorSeleccionado(nuevo.id);
       const formatted = nuevo.nombre;
       setSectorQuery(formatted);
-      toast.success(`Sector "${nuevo.nombre}" creado`);
+      showToast.success(`Sector "${nuevo.nombre}" creado`);
     } else {
-      toast.error("Error al crear el sector");
+      showToast.error("Error al crear el sector");
     }
     setCreandoSector(false);
   };
 
   const handleCrearLugar = async () => {
     if (!puedeCrearLugar || !sectorSeleccionado) return;
+
+    const confirm = await Swal.fire({
+      title: "¿Agregar lugar?",
+      html: `¿Deseas crear el lugar <b>"${lugarQuery.trim()}"</b> en <b>${sectores.find((s) => s.id === sectorSeleccionado)?.nombre ?? ""}</b>?`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonColor: "#d97706",
+      cancelButtonColor: "#6b7280",
+      confirmButtonText: "Sí, agregar",
+      cancelButtonText: "Cancelar",
+    });
+    if (!confirm.isConfirmed) return;
+
     setCreandoLugar(true);
     const nuevo = await crearLugarAction(lugarQuery.trim(), sectorSeleccionado);
     if (nuevo) {
       setLugares((prev) => [...prev, nuevo].sort((a, b) => a.nombre.localeCompare(b.nombre)));
       setLugarQuery("");
-      toast.success(`Lugar "${nuevo.nombre}" creado`);
+      showToast.success(`Lugar "${nuevo.nombre}" creado`);
     } else {
-      toast.error("Error al crear el lugar");
+      showToast.error("Error al crear el lugar");
     }
     setCreandoLugar(false);
   };
@@ -171,14 +198,26 @@ export default function ConfiguracionSistema({
       const ok = await editarSectorAction(sector.id, nuevoNombre);
       if (ok) {
         setSectores(prev => prev.map(s => s.id === sector.id ? { ...s, nombre: nuevoNombre.trim() } : s));
-        toast.success("Sector actualizado");
+        showToast.success("Sector actualizado");
       } else {
-        toast.error("Error al actualizar");
+        showToast.error("Error al actualizar");
       }
     }
   };
 
   const handleDeleteSector = async (sector: Sector) => {
+    const tieneLugares = lugares.some((l) => l.sector_id === sector.id);
+    if (tieneLugares) {
+      await Swal.fire({
+        title: "No se puede eliminar",
+        html: `El sector <b>"${sector.nombre}"</b> tiene lugares asignados.<br/><br/>Elimina o reasigna sus lugares antes de borrar el sector.`,
+        icon: "warning",
+        confirmButtonColor: "#d97706",
+        confirmButtonText: "Entendido",
+      });
+      return;
+    }
+
     const result = await Swal.fire({
       title: '¿Eliminar sector?',
       html: `¿Estás seguro de eliminar el sector <b>"${sector.nombre}"</b>?`,
@@ -193,11 +232,11 @@ export default function ConfiguracionSistema({
     if (result.isConfirmed) {
       const res = await eliminarSectorAction(sector.id);
       if (res.error) {
-        toast.error(res.error);
+        showToast.error(res.error);
       } else {
         setSectores(prev => prev.filter(s => s.id !== sector.id));
         if (sectorSeleccionado === sector.id) setSectorSeleccionado(null);
-        toast.success("Sector eliminado");
+        showToast.success("Sector eliminado");
       }
     }
   };
@@ -222,9 +261,9 @@ export default function ConfiguracionSistema({
       const ok = await editarLugarAction(lugar.id, nuevoNombre);
       if (ok) {
         setLugares(prev => prev.map(l => l.id === lugar.id ? { ...l, nombre: nuevoNombre.trim() } : l));
-        toast.success("Lugar actualizado");
+        showToast.success("Lugar actualizado");
       } else {
-        toast.error("Error al actualizar");
+        showToast.error("Error al actualizar");
       }
     }
   };
@@ -244,10 +283,10 @@ export default function ConfiguracionSistema({
     if (result.isConfirmed) {
       const res = await eliminarLugarAction(lugar.id);
       if (res.error) {
-        toast.error(res.error);
+        showToast.error(res.error);
       } else {
         setLugares(prev => prev.filter(l => l.id !== lugar.id));
-        toast.success("Lugar eliminado");
+        showToast.success("Lugar eliminado");
       }
     }
   };
@@ -259,13 +298,13 @@ export default function ConfiguracionSistema({
 
   const handleSaveTodo = async () => {
     if (isLugarDuplicado) {
-      toast.error("No puedes guardar porque el lugar ya existe");
+      showToast.error("No puedes guardar porque el lugar ya existe");
       return;
     }
     try {
       setGuardando(true);
       if (!nombreCandidato || !lugar) {
-        toast.warning("El nombre y lugar son obligatorios", { position: "top-center" });
+        showToast.warning("El nombre y lugar son obligatorios");
         return;
       }
       await actualizarConfiguracionAction(
@@ -277,12 +316,9 @@ export default function ConfiguracionSistema({
         padronPrecargado
       );
       queryClient.invalidateQueries({ queryKey: ["config_sistema"] });
-      toast.success("Configuración actualizada correctamente", {
-        autoClose: 4000,
-        position: "top-center"
-      });
+      showToast.success("Configuración actualizada correctamente");
     } catch (error: any) {
-      toast.error("Error al guardar: " + error.message, { position: "top-center" });
+      showToast.error("Error al guardar: " + error.message);
     } finally {
       setGuardando(false);
     }
@@ -317,6 +353,13 @@ export default function ConfiguracionSistema({
                 Metas
               </button>
             )}
+            <button
+              onClick={() => setActiveTab("logo")}
+              className={`flex-1 py-2 text-[10px] sm:text-xs font-bold uppercase rounded-lg transition-all ${activeTab === "logo" ? "bg-white text-blue-700 shadow-sm" : "text-gray-500 hover:text-gray-700"
+                }`}
+            >
+              Logo
+            </button>
             <button
               onClick={() => setActiveTab("lugares")}
               className={`flex-1 py-1 text-[10px] sm:text-[10px] font-bold uppercase rounded-lg transition-all whitespace-pre-line leading-tight ${activeTab === "lugares" ? "bg-white text-blue-700 shadow-sm" : "text-gray-500 hover:text-gray-700"
@@ -456,6 +499,17 @@ export default function ConfiguracionSistema({
             </div>
           )}
 
+          {/* SECCIÓN LOGO */}
+          {activeTab === "logo" && (
+            <LogoConfigSection
+              currentLogoPath={(config as any)?.logo_url ?? null}
+              onUpdated={() => {
+                queryClient.invalidateQueries({ queryKey: ["config_sistema"] });
+                queryClient.invalidateQueries({ queryKey: ["afiliacion-ver-dashboard"] });
+              }}
+            />
+          )}
+
           {/* SECCIÓN 3: GESTIÓN DE SECTORES Y LUGARES */}
           {activeTab === "lugares" && (
             <div className="bg-amber-50/50 p-6 rounded-2xl border-2 border-amber-200 shadow-sm space-y-5 flex-1 flex flex-col">
@@ -491,7 +545,7 @@ export default function ConfiguracionSistema({
                         className="h-10 bg-amber-600 hover:bg-amber-700 text-white px-3 rounded-lg flex items-center gap-1 shrink-0"
                       >
                         {creandoSector ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                        <span className="hidden sm:inline text-sm font-bold">Crear</span>
+                        <span className="hidden sm:inline text-sm font-bold">Agregar</span>
                       </Button>
                     )}
                   </div>
@@ -502,7 +556,6 @@ export default function ConfiguracionSistema({
                     ) : (
                       <>
                         {sectoresFiltrados.map((s) => {
-                          const tieneLugares = lugares.some((l) => l.sector_id === s.id);
                           return (
                             <div
                               key={s.id}
@@ -524,9 +577,7 @@ export default function ConfiguracionSistema({
                               {s.id !== 0 && (
                                 <div className="flex items-center pr-2 gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                   <button type="button" onClick={() => handleEditSector(s)} className="p-1.5 hover:bg-white rounded-md text-gray-500 hover:text-blue-600" title="Editar"><Pencil className="w-3 h-3" /></button>
-                                  {!tieneLugares && (
-                                    <button type="button" onClick={() => handleDeleteSector(s)} className="p-1.5 hover:bg-white rounded-md text-gray-500 hover:text-red-600" title="Eliminar"><Trash2 className="w-3 h-3" /></button>
-                                  )}
+                                  <button type="button" onClick={() => handleDeleteSector(s)} className="p-1.5 hover:bg-white rounded-md text-gray-500 hover:text-red-600" title="Eliminar"><Trash2 className="w-3 h-3" /></button>
                                 </div>
                               )}
                             </div>
@@ -565,7 +616,7 @@ export default function ConfiguracionSistema({
                         className="h-10 bg-amber-600 hover:bg-amber-700 text-white px-3 rounded-lg flex items-center gap-1 shrink-0"
                       >
                         {creandoLugar ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                        <span className="hidden sm:inline text-sm font-bold">Crear</span>
+                        <span className="hidden sm:inline text-sm font-bold">Agregar</span>
                       </Button>
                     )}
                   </div>

@@ -188,6 +188,7 @@ export default function GestionDpiModal({
                         bucketName={BUCKET}
                         currentImagePath={frontalPath}
                         enableImageLoupe
+                        captureOverlay="front"
                         onUploadSuccess={async (newPath) => {
                           await mutation.mutateAsync({
                             campo: "dpi_frontal_url",
@@ -210,6 +211,7 @@ export default function GestionDpiModal({
                         bucketName={BUCKET}
                         currentImagePath={reversoPath}
                         enableImageLoupe
+                        captureOverlay="back"
                         onUploadSuccess={async (newPath) => {
                           await mutation.mutateAsync({
                             campo: "dpi_reverso_url",

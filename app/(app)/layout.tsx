@@ -24,17 +24,22 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="mx-auto flex flex-col md:flex-row items-center justify-between gap-4 md:gap-0">
           <div className="text-left">
             <FechaHoraActual />
-            <p className="mt-2 text-sm md:text-base">
-              Powered by{" "}
-              <a
-                href="https://www.oscar27jimenez.com"
-                target="_blank"
-                rel="noreferrer"
-                className="font-semibold hover:underline text-[#06c]"
-              >
-                Ing. Oscar Jiménez
-              </a>
-            </p>
+            <div className="mt-2 text-xs md:text-sm leading-snug">
+              <p className="font-semibold">
+                <span className="font-black tracking-wide text-[#7f1d1d] dark:text-red-400">
+                  KORE{" "}
+                </span>
+                <span className="font-bold text-[#991b1b] dark:text-red-300">
+                  GovTech
+                </span>
+                <span className="text-gray-500 dark:text-gray-400 font-normal">
+                  {" "}— División de{" "}
+                </span>
+                <span className="font-bold bg-gradient-to-r from-blue-800 via-sky-500 to-blue-600 bg-clip-text text-transparent dark:from-blue-400 dark:via-sky-300 dark:to-blue-400">
+                  Sistemas y Gobernanza Jiménez y Pinto S.A.
+                </span>
+              </p>
+            </div>
           </div>
 
           <div className="text-right text-xs md:text-sm leading-tight">

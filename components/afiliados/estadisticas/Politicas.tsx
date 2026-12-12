@@ -13,7 +13,10 @@ import {
 } from "recharts";
 import { useState, useEffect, useMemo } from "react";
 import type { Afiliado } from "../esquemas";
-import { obtenerPoliticasConSubsAction } from "../forms/afiliados/catalogos";
+import {
+  obtenerPoliticasConSubsAction,
+  type PoliticaConSubs,
+} from "../forms/afiliados/catalogos";
 
 const COLORES_SUB = [
   "#6366f1", "#ec4899", "#f59e0b", "#10b981", "#8b5cf6",
@@ -24,19 +27,20 @@ interface Props {
   afiliados: Afiliado[];
 }
 
-type CatalogoPolitica = { politica: string; subs: string[] };
+type ChartDatum = { name: string; value: number; color: string };
 
-/* ── Mini chart para UNA política ─────────────────────────── */
 function MiniPolitica({
   titulo,
+  subtitulo,
   datos,
   total,
 }: {
   titulo: string;
-  datos: { name: string; value: number; color: string }[];
+  subtitulo?: string;
+  datos: ChartDatum[];
   total: number;
 }) {
-  const CustomTooltip = ({ active, payload }: any) => {
+  const CustomTooltip = ({ active, payload }: { active?: boolean; payload?: { payload: ChartDatum; value: number }[] }) => {
     if (active && payload && payload.length) {
       return (
         <div className="bg-white border border-gray-200 rounded-lg px-4 py-3 shadow-xl text-xs z-50">
@@ -62,11 +66,14 @@ function MiniPolitica({
       <h5 className="text-sm font-black text-gray-700 uppercase mb-1">
         {titulo}
       </h5>
+      {subtitulo && (
+        <p className="text-[10px] text-indigo-500 font-bold uppercase mb-1">{subtitulo}</p>
+      )}
       <p className="text-xs text-gray-400 font-bold mb-3">
         Total: {total}
       </p>
 
-      <div className="w-full h-[200px] md:h-[400px]">
+      <div className="w-full h-[200px] md:h-[320px]">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
             data={datos}
@@ -112,7 +119,6 @@ function MiniPolitica({
         </ResponsiveContainer>
       </div>
 
-      {/* Leyenda con colores para todas las pantallas */}
       <div className="mt-3 border-t pt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
         {datos.map((d, i) => (
           <div key={i} className="flex items-center gap-2 text-xs">
@@ -129,40 +135,57 @@ function MiniPolitica({
   );
 }
 
-/* ── Componente principal ─────────────────────────────────── */
 export default function Politicas({ afiliados }: Props) {
-  const [catalogo, setCatalogo] = useState<CatalogoPolitica[]>([]);
+  const [catalogo, setCatalogo] = useState<PoliticaConSubs[]>([]);
+  const [cargando, setCargando] = useState(true);
 
   useEffect(() => {
-    obtenerPoliticasConSubsAction().then(setCatalogo);
+    obtenerPoliticasConSubsAction()
+      .then(setCatalogo)
+      .finally(() => setCargando(false));
   }, []);
 
-  const { chartDataMap, sinDefinir } = useMemo(() => {
+  const { resumenProgramas, chartDataMap, sinDefinir } = useMemo(() => {
+    const politicaNombrePorId = new Map(catalogo.map((c) => [c.id, c.politica]));
+    const subNombrePorId = new Map<number, string>();
+    catalogo.forEach((c) =>
+      c.subs.forEach((s) => subNombrePorId.set(s.id, s.nombre)),
+    );
+
     const conteo: Record<string, Record<string, number>> = {};
     let sinDefinir = 0;
 
     afiliados.forEach((af) => {
-      const politica = af.politica || null;
+      const politica =
+        af.politica ||
+        (af.politica_id ? politicaNombrePorId.get(af.politica_id) : null) ||
+        null;
+
       if (!politica) {
         sinDefinir++;
         return;
       }
-      const sub = af.sub_politica || "Sin sub-programa";
+
+      const sub =
+        af.sub_politica ||
+        (af.sub_politica_id ? subNombrePorId.get(af.sub_politica_id) : null) ||
+        "Sin sub-programa";
+
       if (!conteo[politica]) conteo[politica] = {};
       conteo[politica][sub] = (conteo[politica][sub] || 0) + 1;
     });
 
-    const chartDataMap: Record<
-      string,
-      { datos: { name: string; value: number; color: string }[]; total: number }
-    > = {};
+    const chartDataMap: Record<string, { datos: ChartDatum[]; total: number }> = {};
 
     catalogo.forEach((pol) => {
-      const subsFromDB = pol.subs.length > 0 ? pol.subs : ["Sin sub-programa"];
+      const subsFromDB =
+        pol.subs.length > 0
+          ? pol.subs.map((s) => s.nombre)
+          : ["Sin sub-programa"];
       const conteoForPol = conteo[pol.politica] || {};
 
       const extraSubs = Object.keys(conteoForPol).filter(
-        (s) => !subsFromDB.includes(s)
+        (s) => !subsFromDB.includes(s),
       );
       const allSubs = [...subsFromDB, ...extraSubs];
 
@@ -176,36 +199,74 @@ export default function Politicas({ afiliados }: Props) {
       chartDataMap[pol.politica] = { datos, total };
     });
 
-    return { chartDataMap, sinDefinir };
+    let totalGeneral = 0;
+    const resumenProgramas = catalogo.map((pol, i) => {
+      const value = chartDataMap[pol.politica]?.total ?? 0;
+      totalGeneral += value;
+      return {
+        name: pol.politica,
+        value,
+        color: COLORES_SUB[i % COLORES_SUB.length],
+      };
+    });
+
+    return { resumenProgramas, chartDataMap, sinDefinir };
   }, [afiliados, catalogo]);
 
-  const allPoliticaNames = catalogo.map((c) => c.politica);
-
-  const renderChart = (key: string) => {
-    const data = chartDataMap[key] || { datos: [], total: 0 };
+  if (cargando) {
     return (
-      <MiniPolitica
-        key={key}
-        titulo={key}
-        datos={data.datos}
-        total={data.total}
-      />
+      <div className="flex items-center justify-center py-16">
+        <p className="text-sm text-gray-300 font-bold uppercase animate-pulse">
+          Cargando programas...
+        </p>
+      </div>
     );
-  };
+  }
+
+  if (catalogo.length === 0) {
+    return (
+      <div className="flex items-center justify-center py-16">
+        <p className="text-sm text-gray-400 font-bold uppercase">
+          No hay programas de interés configurados
+        </p>
+      </div>
+    );
+  }
+
+  const totalGeneral = resumenProgramas.reduce((acc, d) => acc + d.value, 0);
 
   return (
     <div className="w-full flex flex-col gap-6">
-      {catalogo.length === 0 ? (
-        <div className="flex items-center justify-center py-16">
-          <p className="text-sm text-gray-300 font-bold uppercase animate-pulse">
-            Cargando catálogos...
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-6 w-full">
-          {allPoliticaNames.map(renderChart)}
-        </div>
-      )}
+      <MiniPolitica
+        titulo="Programas de Interés"
+        subtitulo="Resumen general por programa"
+        datos={resumenProgramas}
+        total={totalGeneral}
+      />
+
+      <div className="flex flex-col gap-2">
+        <h4 className="text-base font-black text-gray-800 uppercase">
+          Desglose por Sub-programas
+        </h4>
+        <p className="text-xs text-gray-500">
+          Detalle de afiliados por sub-programa dentro de cada programa
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 w-full">
+        {catalogo.map((pol) => {
+          const data = chartDataMap[pol.politica] || { datos: [], total: 0 };
+          return (
+            <MiniPolitica
+              key={pol.id}
+              titulo={pol.politica}
+              subtitulo="Sub-programas"
+              datos={data.datos}
+              total={data.total}
+            />
+          );
+        })}
+      </div>
 
       <div className="text-center text-[10px] text-gray-400 uppercase font-bold border-t border-gray-100 pt-3">
         <p className="text-gray-500 mb-1">

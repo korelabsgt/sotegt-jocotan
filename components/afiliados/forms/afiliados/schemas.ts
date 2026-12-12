@@ -31,7 +31,7 @@ export const afiliadoSchema = z.object({
   sexo: z.enum(["M", "F"]),
   lugar_id: z.number().min(1, "Seleccione un lugar"),
   lider_id: z.string().uuid().nullable(),
-  politica_id: z.number().nullable().optional(),
+  politica_id: z.number().min(1, "Seleccione un programa de interés"),
   sub_politica_id: z.number().nullable().optional(),
   empadronado: z.boolean().optional(),
   no_padron: z.string().min(1, "El No. de Padrón es obligatorio"),

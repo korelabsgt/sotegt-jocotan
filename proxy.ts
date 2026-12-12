@@ -7,10 +7,15 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const isProtectedRoute = request.nextUrl.pathname.startsWith("/protected");
+  const pathname = request.nextUrl.pathname;
+  const isProtectedRoute = pathname.startsWith("/protected");
+  const isAdminRoute = pathname.startsWith("/protected/admin");
 
-  let rolEnMayusculas = "";
-  if (user) {
+  if (!user && isProtectedRoute) {
+    return NextResponse.redirect(new URL("/", request.url));
+  }
+
+  if (user && isAdminRoute) {
     const { data: profile } = await supabase
       .from("info_perfil")
       .select(
@@ -22,23 +27,16 @@ export async function proxy(request: NextRequest) {
       .single();
 
     const rolNombre = (profile as any)?.roles?.nombre ?? "";
-    rolEnMayusculas = rolNombre.toUpperCase();
-  }
+    const rolEnMayusculas = rolNombre.toUpperCase();
 
-  if (!user && isProtectedRoute) {
-    return NextResponse.redirect(new URL("/", request.url));
-  }
-
-  if (user && isProtectedRoute) {
     if (
-      request.nextUrl.pathname.startsWith("/protected/admin/configs") &&
+      pathname.startsWith("/protected/admin/configs") &&
       !rolEnMayusculas.includes("SUPER")
     ) {
       return NextResponse.redirect(new URL("/unauthorized", request.url));
     }
 
     if (
-      request.nextUrl.pathname.startsWith("/protected/admin") &&
       !rolEnMayusculas.includes("ADMIN") &&
       !rolEnMayusculas.includes("SUPER")
     ) {
@@ -46,7 +44,7 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  if (user && request.nextUrl.pathname === "/") {
+  if (user && pathname === "/") {
     return NextResponse.redirect(new URL("/protected", request.url));
   }
 

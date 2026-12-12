@@ -1,5 +1,6 @@
 "use server";
 
+import { updateTag } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
 
 export type Politica = { id: number; nombre: string };
@@ -35,6 +36,7 @@ export async function crearSubPoliticaAction(politica_id: number, nombre: string
     .select("id, politica_id, nombre")
     .single();
   if (error) return null;
+  updateTag("afiliados-catalogos");
   return data;
 }
 
@@ -95,6 +97,128 @@ export async function obtenerSectoresAction(): Promise<Sector[]> {
 }
 
 export type Beneficio = { id: number; nombre: string };
+export type Condicion = { id: number; nombre: string };
+
+export async function crearPoliticaAction(nombre: string): Promise<Politica | null> {
+  const supabase = await createClient();
+  const { data: maxRow } = await supabase
+    .from("sis_politicas")
+    .select("id")
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const nextId = (maxRow?.id ?? 0) + 1;
+  const { data, error } = await supabase
+    .from("sis_politicas")
+    .insert({ id: nextId, nombre: nombre.trim() })
+    .select("id, nombre")
+    .single();
+  if (error) return null;
+  updateTag("afiliados-catalogos");
+  return data;
+}
+
+export async function editarPoliticaAction(id: number, nombre: string) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("sis_politicas")
+    .update({ nombre: nombre.trim() })
+    .eq("id", id);
+  if (!error) updateTag("afiliados-catalogos");
+  return !error;
+}
+
+export async function eliminarPoliticaAction(id: number) {
+  const supabase = await createClient();
+  const { count } = await supabase
+    .from("afiliados")
+    .select("id", { count: "exact", head: true })
+    .eq("politica_id", id);
+  if (count && count > 0) {
+    return { error: "No se puede eliminar el programa porque tiene afiliados asignados." };
+  }
+
+  const { error } = await supabase.from("sis_politicas").delete().eq("id", id);
+  if (!error) updateTag("afiliados-catalogos");
+  return { error: error?.message };
+}
+
+export async function editarSubPoliticaAction(id: number, nombre: string) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("sis_politicas_sub")
+    .update({ nombre: nombre.trim() })
+    .eq("id", id);
+  if (!error) updateTag("afiliados-catalogos");
+  return !error;
+}
+
+export async function eliminarSubPoliticaAction(id: number) {
+  const supabase = await createClient();
+  const { count } = await supabase
+    .from("afiliados")
+    .select("id", { count: "exact", head: true })
+    .eq("sub_politica_id", id);
+  if (count && count > 0) {
+    return { error: "No se puede eliminar el sub-programa porque tiene afiliados asignados." };
+  }
+
+  const { error } = await supabase.from("sis_politicas_sub").delete().eq("id", id);
+  if (!error) updateTag("afiliados-catalogos");
+  return { error: error?.message };
+}
+
+export async function obtenerCondicionesAction(): Promise<Condicion[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("condiciones")
+    .select("id, nombre")
+    .order("nombre");
+  if (error) return [];
+  return data ?? [];
+}
+
+export async function crearCondicionAction(nombre: string): Promise<Condicion | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("condiciones")
+    .insert({ nombre: nombre.trim() })
+    .select("id, nombre")
+    .single();
+  if (error) return null;
+  return data;
+}
+
+export async function editarCondicionAction(id: number, nombre: string) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("condiciones")
+    .update({ nombre: nombre.trim() })
+    .eq("id", id);
+  return !error;
+}
+
+export async function eliminarCondicionAction(id: number) {
+  const supabase = await createClient();
+  const { data: condicion } = await supabase
+    .from("condiciones")
+    .select("nombre")
+    .eq("id", id)
+    .maybeSingle();
+  if (!condicion) return { error: "Condición no encontrada" };
+
+  const { count } = await supabase
+    .from("afiliados")
+    .select("id", { count: "exact", head: true })
+    .eq("condicion_especial", condicion.nombre);
+  if (count && count > 0) {
+    return { error: "No se puede eliminar la condición porque está asignada a afiliados." };
+  }
+
+  const { error } = await supabase.from("condiciones").delete().eq("id", id);
+  return { error: error?.message };
+}
 
 export async function obtenerBeneficiosAction(): Promise<Beneficio[]> {
   const supabase = await createClient();
@@ -125,12 +249,14 @@ export async function crearSectorAction(nombre: string): Promise<Sector | null> 
     .select("id, nombre")
     .single();
   if (error) return null;
+  updateTag("afiliados-catalogos");
   return data;
 }
 
 export async function editarSectorAction(id: number, nombre: string) {
   const supabase = await createClient();
   const { error } = await supabase.from("sectores").update({ nombre: nombre.trim() }).eq("id", id);
+  if (!error) updateTag("afiliados-catalogos");
   return !error;
 }
 
@@ -140,6 +266,7 @@ export async function eliminarSectorAction(id: number) {
   if (count && count > 0) return { error: "No se puede eliminar el sector porque tiene lugares asignados." };
   
   const { error } = await supabase.from("sectores").delete().eq("id", id);
+  if (!error) updateTag("afiliados-catalogos");
   return { error: error?.message };
 }
 
@@ -158,9 +285,13 @@ export async function eliminarLugarAction(id: number) {
   return { error: error?.message };
 }
 
-export async function obtenerPoliticasConSubsAction(): Promise<
-  { politica: string; subs: string[] }[]
-> {
+export type PoliticaConSubs = {
+  id: number;
+  politica: string;
+  subs: { id: number; nombre: string }[];
+};
+
+export async function obtenerPoliticasConSubsAction(): Promise<PoliticaConSubs[]> {
   const supabase = await createClient();
   const [polRes, subRes] = await Promise.all([
     supabase.from("sis_politicas").select("id, nombre").order("nombre"),
@@ -170,10 +301,11 @@ export async function obtenerPoliticasConSubsAction(): Promise<
   const politicas = polRes.data ?? [];
   const subs = subRes.data ?? [];
 
-  return politicas.map((p: any) => ({
+  return politicas.map((p: { id: number; nombre: string }) => ({
+    id: p.id,
     politica: p.nombre,
     subs: subs
-      .filter((s: any) => s.politica_id === p.id)
-      .map((s: any) => s.nombre),
+      .filter((s: { politica_id: number }) => s.politica_id === p.id)
+      .map((s: { id: number; nombre: string }) => ({ id: s.id, nombre: s.nombre })),
   }));
 }

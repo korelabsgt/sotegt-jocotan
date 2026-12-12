@@ -4,7 +4,7 @@ import { createClient } from "@/utils/supabase/server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import supabaseAdmin from "@/utils/supabase/admin";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 
 export const deleteUserAccountAction = async (userId: string) => {
   if (!userId) return { error: "ID de usuario no proporcionado." };
@@ -32,6 +32,7 @@ export const deleteUserAccountAction = async (userId: string) => {
       return { error: error.message };
     }
 
+    updateTag("usuarios-emails");
     revalidatePath("/dashboard/usuarios");
     return { success: "Usuario eliminado correctamente." };
   } catch (err: any) {
@@ -82,6 +83,7 @@ export const updateUsuarioAction = async (formData: FormData) => {
     if (authError) return { error: authError.message };
   }
 
+  updateTag("usuarios-emails");
   revalidatePath("/dashboard/usuarios");
   return { success: "Usuario actualizado correctamente" };
 };
@@ -136,6 +138,7 @@ export const signUpAction = async (formData: FormData) => {
     return { error: "Error al guardar perfil. Se ha revertido la cuenta." };
   }
 
+  updateTag("usuarios-emails");
   revalidatePath("/dashboard/usuarios");
   return { success: "Usuario creado con éxito." };
 };

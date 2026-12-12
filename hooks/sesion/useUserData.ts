@@ -1,47 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { getUserDataAction } from "./actions";
 
+export const USER_SESSION_QK = ["user-session-data"] as const;
+
 export default function useUserData() {
-  const [userId, setUserId] = useState("");
-  const [email, setEmail] = useState("");
-  const [nombres, setNombres] = useState("");
-  const [apellidos, setApellidos] = useState("");
-  const [rol, setRol] = useState("");
-  const [rol_id, setRolId] = useState<number | null>(null);
-  const [cargando, setCargando] = useState(true);
-
-  useEffect(() => {
-    const obtenerUsuario = async () => {
-      try {
-        const data = await getUserDataAction();
-
-        if (data) {
-          setUserId(data.id || "");
-          setEmail(data.email?.replace(/@.*$/, "") || "");
-          setNombres(data.nombres || "");
-          setApellidos(data.apellidos || "");
-          setRol(data.rol || "");
-          setRolId(data.rol_id || null);
-        }
-      } catch (error) {
-        console.error("Error al obtener sesión:", error);
-      } finally {
-        setCargando(false);
-      }
-    };
-
-    obtenerUsuario();
-  }, []);
+  const { data, isPending } = useQuery({
+    queryKey: USER_SESSION_QK,
+    queryFn: () => getUserDataAction(),
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnMount: false,
+  });
 
   return {
-    userId,
-    email,
-    nombres,
-    apellidos,
-    rol,
-    rol_id,
-    cargando,
+    userId: data?.id || "",
+    email: data?.email?.replace(/@.*$/, "") || "",
+    nombres: data?.nombres || "",
+    apellidos: data?.apellidos || "",
+    rol: data?.rol || "",
+    rol_id: data?.rol_id || null,
+    cargando: isPending,
   };
 }

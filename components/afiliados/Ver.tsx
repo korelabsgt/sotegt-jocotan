@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, Fragment } from "react";
+import { useState, useEffect, Fragment } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "react-toastify";
 import {
@@ -34,9 +34,12 @@ import {
 } from "@headlessui/react";
 
 import { obtenerAfiliadosAction } from "./actions/afiliados";
+import { obtenerLugaresAction } from "./actions/lugares";
+import { listarUsuariosAction } from "./actions/usuarios";
 import { obtenerConfiguracionAction } from "@/components/dashboard/actions/configuracion";
 import { loadAfiliacionVerDashboardAction } from "./actions/afiliacion-ver-dashboard";
 import ReporteLideresClasificacion from "./reportes/ReporteLideresClasificacion";
+import { USER_SESSION_QK } from "@/hooks/sesion/useUserData";
 
 type Lugar = {
   id: number;
@@ -65,6 +68,9 @@ export default function Ver() {
       if (res === null) {
         throw new Error("No autorizado");
       }
+      queryClient.setQueryData(USER_SESSION_QK, res.session);
+      queryClient.setQueryData(["config_sistema"], res.config);
+      queryClient.setQueryData(["conteo_padron"], res.conteoPadron);
       return res;
     },
     staleTime: 60_000,
@@ -77,59 +83,6 @@ export default function Ver() {
     rol === "ADMINISTRADOR" || rol === "SUPER" || rol === "ADMIN";
   const puedeVerReportesLideres =
     rol === "ADMIN" || rol === "SUPER";
-
-  const { lideres, administrativos, lugares } = useMemo(() => {
-    if (!dashboard) {
-      return {
-        lideres: [] as Lider[],
-        administrativos: [] as Lider[],
-        lugares: [] as Lugar[],
-      };
-    }
-
-    const { session, todosUsuariosData, lugaresData } = dashboard;
-    const rolVal = session.rol;
-    if (!rolVal) {
-      return {
-        lideres: [] as Lider[],
-        administrativos: [] as Lider[],
-        lugares: [] as Lugar[],
-      };
-    }
-
-    const arrAdmins = ["ADMINISTRADOR", "SUPER", "ADMIN"];
-    const allUsers = (
-      Array.isArray(todosUsuariosData)
-        ? todosUsuariosData
-        : (todosUsuariosData as { data?: Lider[] })?.data || []
-    ) as Lider[];
-
-    const allLideres = allUsers.filter((u) => u.rol === "LIDER");
-    const rolesVisibles =
-      rolVal === "SUPER" ? arrAdmins : ["ADMIN", "ADMINISTRADOR"];
-    const allAdmins = allUsers.filter((u) => rolesVisibles.includes(u.rol));
-
-    let lideresOrdered: Lider[];
-    if (rolVal === "LIDER" && session.id) {
-      const myLider = allLideres.find((l) => l.id === session.id);
-      const otherLideres = allLideres.filter((l) => l.id !== session.id);
-      lideresOrdered = myLider ? [myLider, ...otherLideres] : allLideres;
-    } else {
-      lideresOrdered = allLideres;
-    }
-
-    const lugaresNorm = (
-      Array.isArray(lugaresData)
-        ? lugaresData
-        : (lugaresData as { data?: Lugar[] })?.data || []
-    ) as Lugar[];
-
-    return {
-      lideres: lideresOrdered,
-      administrativos: allAdmins,
-      lugares: lugaresNorm,
-    };
-  }, [dashboard]);
 
   const [activeTab, setActiveTab] = useState<Tab>("Lideres");
 
@@ -155,12 +108,32 @@ export default function Ver() {
   const [isFirstMemberAddition, setIsFirstMemberAddition] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
 
-  const { data: afiliados = [], isPending: isLoadingAfiliados } = useQuery({
+  // Carga bajo demanda de lugares solo cuando se abre el formulario
+  const { data: lugares = [] } = useQuery<Lugar[]>({
+    queryKey: ["lugares-catalogo"],
+    queryFn: () => obtenerLugaresAction(),
+    enabled: isFormOpen,
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnMount: false,
+  });
+
+  // Carga bajo demanda de lista completa de líderes solo para formulario o reportes
+  const { data: lideresParaModales = [] } = useQuery<Lider[]>({
+    queryKey: ["lideres-todos-select"],
+    queryFn: () => listarUsuariosAction(["LIDER"]) as Promise<Lider[]>,
+    enabled: isFormOpen || (isReportesLideresOpen && puedeVerReportesLideres),
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnMount: false,
+  });
+
+  // Carga bajo demanda de todos los afiliados solo para estadísticas o reportes
+  const { data: afiliados = [] } = useQuery({
     queryKey: ["afiliados-gl"],
     queryFn: () => obtenerAfiliadosAction(),
     enabled:
       isEstadisticasOpen ||
-      activeTab === "Afiliados" ||
       (isReportesLideresOpen && puedeVerReportesLideres),
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
@@ -170,20 +143,29 @@ export default function Ver() {
   const { data: configSis } = useQuery({
     queryKey: ["config_sistema"],
     queryFn: () => obtenerConfiguracionAction(),
+    enabled: !!dashboard,
     staleTime: 5 * 60_000,
     refetchOnMount: false,
   });
 
-  const padronHabilitado = configSis?.padron === true;
+  const configActual = configSis ?? dashboard?.config ?? null;
+  const padronHabilitado = configActual?.padron === true;
 
   const invalidateAfiliadosRelatedQueries = () => {
     queryClient.invalidateQueries({ queryKey: ["afiliados-lider"] });
     queryClient.invalidateQueries({ queryKey: ["afiliados-gl"] });
+    queryClient.invalidateQueries({ queryKey: ["celulas-paginadas"] });
+    queryClient.invalidateQueries({ queryKey: ["lideres-paginados"] });
+    queryClient.invalidateQueries({ queryKey: ["lideres-todos-select"] });
     queryClient.invalidateQueries({ queryKey: ["conteo_padron"] });
   };
 
   const fetchData = async () => {
-    await queryClient.refetchQueries({ queryKey: AFILIACION_VER_QK });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["lideres-paginados"] }),
+      queryClient.invalidateQueries({ queryKey: ["celulas-paginadas"] }),
+      queryClient.refetchQueries({ queryKey: AFILIACION_VER_QK }),
+    ]);
   };
 
   const refreshAfterDeletion = () => {
@@ -213,6 +195,8 @@ export default function Ver() {
     setLiderAEditar(null);
     queryClient.invalidateQueries({ queryKey: ["lideres"] });
     queryClient.invalidateQueries({ queryKey: ["administrativos"] });
+    queryClient.invalidateQueries({ queryKey: ["lideres-paginados"] });
+    queryClient.invalidateQueries({ queryKey: ["lideres-todos-select"] });
     void fetchData();
   };
 
@@ -261,17 +245,12 @@ export default function Ver() {
 
   const handleSaveAndCloseForm = async () => {
     setIsFormOpen(false);
-    queryClient.invalidateQueries({ queryKey: ["afiliados-lider"] });
-    queryClient.invalidateQueries({ queryKey: ["afiliados-gl"] });
+    invalidateAfiliadosRelatedQueries();
 
     await fetchData();
 
     if (liderParaCelula) {
-      const updatedLider = lideres.find((l) => l.id === liderParaCelula.id);
-      if (updatedLider) {
-        setLiderParaCelula(updatedLider);
-        setIsCelulaOpen(true);
-      }
+      setIsCelulaOpen(true);
     }
   };
 
@@ -392,25 +371,21 @@ export default function Ver() {
 
         {activeTab === "Lideres" && (
           <Lideres
-            lideres={lideres}
+            rolGrupo="LIDER"
             onVerCelula={handleOpenCelulaModal}
             onEditar={handleOpenEditLiderModal}
             rolUsuarioSesion={rol ?? ""}
             onDataChange={refreshAfterDeletion}
             searchTerm={searchTerm}
             idUsuarioSesion={userId}
-            isLoading={dashboardPending}
+            isSessionLoading={dashboardPending}
+            config={configActual}
+            conteoPadron={dashboard?.conteoPadron ?? 0}
           />
         )}
         {activeTab === "Afiliados" && (
           <AfiliadosGeneral
-            afiliados={afiliados}
-            lideres={lideres}
-            onEditar={handleOpenEditModal}
-            onDataChange={refreshAfterDeletion}
             searchTerm={searchTerm}
-            isLoading={isLoadingAfiliados}
-            idUsuarioSesion={userId}
             rolUsuarioSesion={rol ?? ""}
           />
         )}
@@ -431,14 +406,16 @@ export default function Ver() {
               </div>
             )}
             <Lideres
-              lideres={administrativos}
+              rolGrupo="ADMIN"
               onVerCelula={handleOpenCelulaModal}
               onEditar={handleOpenEditLiderModal}
               rolUsuarioSesion={rol ?? ""}
               onDataChange={refreshAfterDeletion}
               searchTerm={searchTerm}
               idUsuarioSesion={userId}
-              isLoading={dashboardPending}
+              isSessionLoading={dashboardPending}
+              config={configActual}
+              conteoPadron={dashboard?.conteoPadron ?? 0}
               hideMeta
               showRole={true}
             />
@@ -487,7 +464,10 @@ export default function Ver() {
 
       <Dialog
         open={isConfigOpen}
-        onClose={() => setIsConfigOpen(false)}
+        onClose={() => {
+          setIsConfigOpen(false);
+          queryClient.invalidateQueries({ queryKey: ["lugares-catalogo"] });
+        }}
         className="relative z-50 font-sans"
       >
         <div
@@ -501,14 +481,22 @@ export default function Ver() {
                 <Settings className="h-6 w-6" /> Configuración del Sistema
               </h2>
               <button
-                onClick={() => setIsConfigOpen(false)}
+                onClick={() => {
+                  setIsConfigOpen(false);
+                  queryClient.invalidateQueries({ queryKey: ["lugares-catalogo"] });
+                }}
                 className="p-2 hover:bg-gray-200 rounded-full transition-colors"
               >
                 <X className="h-6 w-6 text-gray-400" />
               </button>
             </div>
             <div className="p-4 md:p-6 flex-1 overflow-y-auto bg-gray-50/30 flex flex-col">
-              <ConfiguracionSistema onClose={() => setIsConfigOpen(false)} />
+              <ConfiguracionSistema
+                onClose={() => {
+                  setIsConfigOpen(false);
+                  queryClient.invalidateQueries({ queryKey: ["lugares-catalogo"] });
+                }}
+              />
             </div>
           </DialogPanel>
         </div>
@@ -531,17 +519,21 @@ export default function Ver() {
         afiliadoAEditar={afiliadoParaEditar}
         liderPredefinidoId={liderParaNuevoAfiliado}
         lugares={lugares}
-        lideres={lideres}
-        afiliados={afiliados}
+        lideres={lideresParaModales}
+        afiliados={[]}
         isFirstMember={isFirstMemberAddition}
         familiarDeId={familiarDeIdParaNuevo}
-        datosLider={lideres.find((l) => l.id === liderParaNuevoAfiliado)}
+        datosLider={
+          liderParaCelula?.id === liderParaNuevoAfiliado
+            ? liderParaCelula
+            : lideresParaModales.find((l) => l.id === liderParaNuevoAfiliado)
+        }
       />
 
       <ReporteLideresClasificacion
         open={isReportesLideresOpen && puedeVerReportesLideres}
         onClose={() => setIsReportesLideresOpen(false)}
-        lideres={lideres}
+        lideres={lideresParaModales}
         afiliados={afiliados}
         mostrarOpcionSimular={String(rol ?? "").toUpperCase() === "SUPER"}
       />

@@ -4,11 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import imageCompression from "browser-image-compression";
 import { Loader2, Upload, RefreshCw, Trash2, Camera, ChevronDown, ChevronUp } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { toast } from "react-toastify";
+import { toast } from "@/lib/toast";
 
 import { createClient } from "@/utils/supabase/client";
 
 import ImageEditorModal from "./ImageEditorModal";
+import DpiCameraCapture from "./DpiCameraCapture";
+import type { DpiSide } from "@/lib/dpiLayout";
 
 const IMAGE_LOUPE_SCALE = 2.65;
 const IMAGE_LOUPE_LEN = 168;
@@ -175,6 +177,7 @@ interface Props {
   signedUrlExpiresIn?: number;
   enableImageLoupe?: boolean;
   label?: string;
+  captureOverlay?: DpiSide;
 }
 
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
@@ -193,6 +196,7 @@ export default function ImageUploader({
   signedUrlExpiresIn = 60 * 60,
   enableImageLoupe = false,
   label,
+  captureOverlay,
 }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -202,6 +206,7 @@ export default function ImageUploader({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [editingFile, setEditingFile] = useState<File | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -251,6 +256,10 @@ export default function ImageUploader({
 
   const triggerCamera = () => {
     if (isLocked) return;
+    if (captureOverlay) {
+      setCameraOpen(true);
+      return;
+    }
     cameraRef.current?.click();
   };
 
@@ -327,7 +336,7 @@ export default function ImageUploader({
     <div className="w-full">
       {label && (
         <header className="flex items-center justify-between mb-2">
-          <h3 className="text-xs font-black uppercase text-gray-700">
+          <h3 className="text-xs font-black uppercase text-gray-700 dark:text-neutral-300">
             {label}
           </h3>
           {currentImagePath ? (
@@ -335,13 +344,13 @@ export default function ImageUploader({
               type="button"
               onClick={(e) => { e.stopPropagation(); handleDelete(); }}
               disabled={isLocked}
-              className="inline-flex items-center justify-center rounded-lg px-3 py-1.5 gap-1.5 text-red-600 hover:bg-red-100 hover:text-red-900 text-xs font-black uppercase transition-colors disabled:opacity-40"
+              className="inline-flex items-center justify-center rounded-lg px-3 py-1.5 gap-1.5 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50 hover:text-red-900 dark:hover:text-red-300 text-xs font-black uppercase transition-colors disabled:opacity-40"
             >
               {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
               Eliminar
             </button>
           ) : (
-            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gray-100 dark:bg-neutral-800 text-gray-500 dark:text-neutral-400">
               Pendiente
             </span>
           )}
@@ -366,9 +375,9 @@ export default function ImageUploader({
 
       {currentImagePath ? (
         <div className="flex flex-col">
-          <div className="group relative flex min-h-[160px] max-h-[260px] w-full items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-gray-50">
+          <div className="group relative flex min-h-[160px] max-h-[260px] w-full items-center justify-center overflow-hidden rounded-lg border border-gray-200 dark:border-neutral-700 bg-white">
             {previewLoading ? (
-              <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+              <Loader2 className="w-8 h-8 animate-spin text-blue-600 dark:text-blue-400" />
             ) : previewUrl ? (
               enableImageLoupe ? (
                 <ImageLoupePreview
@@ -385,35 +394,35 @@ export default function ImageUploader({
                 />
               )
             ) : (
-              <p className="text-xs text-gray-400 font-bold uppercase px-4 text-center">
+              <p className="text-xs text-gray-400 dark:text-neutral-500 font-bold uppercase px-4 text-center">
                 No se pudo cargar la vista previa.
               </p>
             )}
 
             {isProcessing && (
-              <div className="absolute inset-0 bg-white/80 backdrop-blur-sm flex items-center justify-center">
-                <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+              <div className="absolute inset-0 bg-white/80 dark:bg-neutral-950/80 backdrop-blur-sm flex items-center justify-center">
+                <Loader2 className="w-8 h-8 animate-spin text-blue-600 dark:text-blue-400" />
               </div>
             )}
           </div>
 
         </div>
       ) : (
-        <div className="w-full border-2 border-dashed border-gray-300 rounded-lg py-8 px-4 flex flex-col items-center justify-center gap-4">
+        <div className="w-full border-2 border-dashed border-gray-300 dark:border-neutral-600 rounded-lg py-8 px-4 flex flex-col items-center justify-center gap-4 bg-transparent dark:bg-neutral-900/40">
           {isProcessing ? (
             <>
-              <Loader2 className="w-10 h-10 animate-spin text-blue-600" />
-              <p className="text-xs font-bold uppercase text-gray-500">Procesando...</p>
+              <Loader2 className="w-10 h-10 animate-spin text-blue-600 dark:text-blue-400" />
+              <p className="text-xs font-bold uppercase text-gray-500 dark:text-neutral-400">Procesando...</p>
             </>
           ) : (
             <>
-              <p className="text-xs font-bold uppercase text-gray-400">Selecciona una opción</p>
+              <p className="text-xs font-bold uppercase text-gray-400 dark:text-neutral-500">Selecciona una opción</p>
               <div className="flex gap-4 w-full">
                 <button
                   type="button"
                   onClick={triggerSelect}
                   disabled={isLocked}
-                  className="flex-1 inline-flex flex-col items-center justify-center gap-3 py-6 rounded-lg bg-blue-50/50 border-2 border-blue-100 text-blue-700 text-xs font-black uppercase hover:bg-blue-100 hover:border-blue-200 disabled:opacity-50 disabled:cursor-not-allowed transition shadow-sm"
+                  className="flex-1 inline-flex flex-col items-center justify-center gap-3 py-6 rounded-lg border-2 border-blue-500 dark:border-blue-600 bg-blue-50/90 dark:bg-blue-950/45 text-blue-700 dark:text-blue-400 text-xs font-black uppercase hover:bg-blue-100 dark:hover:bg-blue-950/65 disabled:opacity-50 disabled:cursor-not-allowed transition shadow-none"
                 >
                   <Upload className="w-8 h-8" />
                   Galería
@@ -422,7 +431,7 @@ export default function ImageUploader({
                   type="button"
                   onClick={triggerCamera}
                   disabled={isLocked}
-                  className="flex-1 inline-flex flex-col items-center justify-center gap-3 py-6 rounded-lg bg-green-50/50 border-2 border-green-100 text-green-700 text-xs font-black uppercase hover:bg-green-100 hover:border-green-200 disabled:opacity-50 disabled:cursor-not-allowed transition shadow-sm"
+                  className="flex-1 inline-flex flex-col items-center justify-center gap-3 py-6 rounded-lg border-2 border-green-500 dark:border-green-600 bg-green-50/90 dark:bg-green-950/45 text-green-700 dark:text-green-400 text-xs font-black uppercase hover:bg-green-100 dark:hover:bg-green-950/65 disabled:opacity-50 disabled:cursor-not-allowed transition shadow-none"
                 >
                   <Camera className="w-8 h-8" />
                   Cámara
@@ -437,7 +446,23 @@ export default function ImageUploader({
         file={editingFile}
         onConfirm={uploadEditedFile}
         onCancel={() => setEditingFile(null)}
+        dpiOverlay={captureOverlay ?? null}
       />
+      {captureOverlay && (
+        <DpiCameraCapture
+          open={cameraOpen}
+          lado={captureOverlay}
+          onCapture={(file) => {
+            setCameraOpen(false);
+            setEditingFile(file);
+          }}
+          onClose={() => setCameraOpen(false)}
+          onFallback={() => {
+            setCameraOpen(false);
+            cameraRef.current?.click();
+          }}
+        />
+      )}
     </div>
   );
 }

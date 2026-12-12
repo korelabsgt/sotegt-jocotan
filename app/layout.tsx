@@ -1,4 +1,5 @@
 import "./globals.css";
+import { Suspense } from "react";
 import { Geist } from "next/font/google";
 import type { Metadata, Viewport } from "next";
 import { ToastContainer } from "react-toastify";
@@ -31,29 +32,34 @@ export const viewport: Viewport = {
 
 const geistSans = Geist({ display: "swap", subsets: ["latin"] });
 
-export default async function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+async function DevBannerServer() {
   let mensajesActivos: any[] = [];
   try {
     mensajesActivos = await getMensajesActivosDev();
   } catch (error) {
     console.error("Error fetching dev messages:", error);
   }
+  return <DevBanner initialMensajes={mensajesActivos} />;
+}
 
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <html lang="es" className={geistSans.className} suppressHydrationWarning>
       <body className="bg-background text-foreground min-h-screen flex flex-col ">
         <QueryProvider>
-          <DevBanner initialMensajes={mensajesActivos} />
+          <Suspense fallback={null}>
+            <DevBannerServer />
+          </Suspense>
           <div className="flex flex-col flex-1">{children}</div>
         </QueryProvider>
 
         <ToastContainer
-          position="top-right"
-          autoClose={10000}
+          position="top-center"
+          autoClose={4000}
           hideProgressBar={false}
           newestOnTop={false}
           closeOnClick
