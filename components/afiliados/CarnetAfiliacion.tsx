@@ -80,44 +80,54 @@ function etiquetaGenero(sexo: string | null | undefined): string {
 }
 
 async function cargarImagen(src: string): Promise<string> {
-  if (src.startsWith("data:")) return src;
-  try {
-    const res = await fetch(src, { mode: "cors" });
-    if (res.ok) {
-      const blob = await res.blob();
-      return await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = () => reject(new Error("fileReader"));
-        reader.readAsDataURL(blob);
-      });
-    }
-  } catch {
-    // Fallback a canvas si fetch directo falla
+  if (src.startsWith("data:image/png") || src.startsWith("data:image/jpeg")) {
+    return src;
   }
 
-  return new Promise((resolve, reject) => {
-    const img = new window.Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = img.naturalWidth || 1;
-        canvas.height = img.naturalHeight || 1;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          resolve(src);
-          return;
-        }
-        ctx.drawImage(img, 0, 0);
-        resolve(canvas.toDataURL("image/png"));
-      } catch {
-        resolve(src);
+  // Convertir cualquier imagen (incluyendo WEBP/URL remota) a PNG dataUrl
+  // para garantizar compatibilidad total con html-to-image en iOS Safari.
+  let objectUrl: string | null = null;
+  let imgSrc = src;
+
+  if (!src.startsWith("data:")) {
+    try {
+      const res = await fetch(src, { mode: "cors" });
+      if (res.ok) {
+        const blob = await res.blob();
+        objectUrl = URL.createObjectURL(blob);
+        imgSrc = objectUrl;
       }
-    };
-    img.onerror = () => reject(new Error("imagen"));
-    img.src = src;
-  });
+    } catch {
+      // Continuar con src original
+    }
+  }
+
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      const img = new window.Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth || 1;
+          canvas.height = img.naturalHeight || 1;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(src);
+            return;
+          }
+          ctx.drawImage(img, 0, 0);
+          resolve(canvas.toDataURL("image/png"));
+        } catch {
+          resolve(src);
+        }
+      };
+      img.onerror = () => reject(new Error("imagen"));
+      img.src = imgSrc;
+    });
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
 }
 
 async function resolverLogo(): Promise<string> {
@@ -560,13 +570,15 @@ export default function CarnetAfiliacion({ afiliado, open, onClose }: Props) {
             >
               <OndaCarnet className="absolute inset-0 h-full w-full" />
 
-              <img
-                src={logoSrc}
-                alt="Logo"
-                crossOrigin="anonymous"
-                className="pointer-events-none absolute right-2 top-1 z-30 h-[5.5rem] w-auto object-contain md:right-2.5 md:top-1.5 md:h-[6rem]"
-                draggable={false}
-              />
+              <div className="pointer-events-none absolute right-2.5 top-1.5 z-30 flex w-[24%] justify-center md:right-3">
+                <img
+                  src={logoSrc}
+                  alt="Logo"
+                  crossOrigin="anonymous"
+                  className="h-[5.2rem] w-auto object-contain md:h-[5.8rem]"
+                  draggable={false}
+                />
+              </div>
 
               {fotoSrc ? (
                 <div
