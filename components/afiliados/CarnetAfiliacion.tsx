@@ -79,11 +79,42 @@ function etiquetaGenero(sexo: string | null | undefined): string {
   return sexo || "—";
 }
 
-function cargarImagen(src: string): Promise<string> {
+async function cargarImagen(src: string): Promise<string> {
+  if (src.startsWith("data:")) return src;
+  try {
+    const res = await fetch(src, { mode: "cors" });
+    if (res.ok) {
+      const blob = await res.blob();
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error("fileReader"));
+        reader.readAsDataURL(blob);
+      });
+    }
+  } catch {
+    // Fallback a canvas si fetch directo falla
+  }
+
   return new Promise((resolve, reject) => {
     const img = new window.Image();
     img.crossOrigin = "anonymous";
-    img.onload = () => resolve(src);
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth || 1;
+        canvas.height = img.naturalHeight || 1;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(src);
+          return;
+        }
+        ctx.drawImage(img, 0, 0);
+        resolve(canvas.toDataURL("image/png"));
+      } catch {
+        resolve(src);
+      }
+    };
     img.onerror = () => reject(new Error("imagen"));
     img.src = src;
   });
