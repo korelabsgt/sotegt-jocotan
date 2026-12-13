@@ -392,7 +392,7 @@ export default function CarnetAfiliacion({ afiliado, open, onClose }: Props) {
     // 4. Textos del afiliado (lado izquierdo)
     const fontFamily = "Arial, Helvetica, sans-serif";
     const padX = 22;
-    let y = 38;
+    let y = 50;
 
     ctx.fillStyle = "#111827";
     ctx.font = `900 ${palabrasNombre > 4 ? 26 : 32}px ${fontFamily}`;
@@ -730,7 +730,7 @@ export default function CarnetAfiliacion({ afiliado, open, onClose }: Props) {
                 </div>
               ) : null}
 
-              <div className="relative z-10 flex h-full flex-col px-2.5 pt-1.5">
+              <div className="relative z-10 flex h-full flex-col px-2.5 pt-3">
                 <div className="min-w-0 flex-1 pr-[26%]">
                   <p
                     className={`whitespace-nowrap font-black uppercase leading-none tracking-tight text-gray-900 ${claseNombre}`}
